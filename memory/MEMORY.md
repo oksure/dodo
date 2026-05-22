@@ -22,5 +22,5 @@
 - `build_pane_stats` returns `Vec<Span<'static>>` (changed from String). Draw site in `draw_pane` constructs the line manually with a leading space span.
 
 ## Testing
-- `cargo test` runs 215 tests total. All pass.
+- `cargo test` runs 225 tests total. All pass.
 - Notation tests in `tests/notation_test.rs` include `unicode_no_panic` and `unicode_with_notation` cases.

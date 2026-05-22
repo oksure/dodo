@@ -30,11 +30,11 @@ cargo test
   - `state.rs` — `RunningTaskInfo`, `PaneState`, `AppMode`, `TuiTab`, `TasksView`, `DailyEntry`, `CalendarFocus`, `ReportRange`, `SyncStatus`, `App` struct + all impl methods
   - `event.rs` — `run_app()` event loop, `handle_tasks_key()`, `handle_daily_nav()`, `handle_recurring_key()`, `handle_backup_key()`, periodic sync
   - `draw.rs` — all `draw_*` rendering functions, styling helpers, animation, sync indicator
-  - `tests.rs` — 14 TUI tests using ratatui `TestBackend` (scroll, navigation, rendering, view cycling, pane nav, tombstone)
+  - `tests.rs` — 16 TUI tests using ratatui `TestBackend` (scroll, navigation, rendering, view cycling, pane nav, tombstone)
 - `tests/fuzzy_test.rs` — 8 unit tests for fuzzy scoring logic
-- `tests/notation_test.rs` — 61 unit tests for notation/duration/date/priority/recurrence parsing
+- `tests/notation_test.rs` — 65 unit tests for notation/duration/date/priority/recurrence parsing
 - `tests/config_test.rs` — 47 unit tests for config parsing, defaults, is_ready checks, serialization roundtrip, PreferencesConfig/WeekStart/sound/view/estimate, EmailConfig/is_ready/roundtrip
-- `tests/workflow_test.rs` — 58 integration tests covering real-world workflows
+- `tests/workflow_test.rs` — 64 integration tests covering real-world workflows
 - `USAGE.md` — real-world use cases with GTD, Pomodoro, Eisenhower frameworks
 
 ## Key Patterns
@@ -82,6 +82,16 @@ cargo test
 - **DONE pane stats**: Shows on-time vs overdue counts (`7 on-time, 2 overdue`) instead of percentage.
 - **View selector**: Pipe separators (`|`) between view labels with clearer active indicator (●).
 - **TUI countdown timer**: `RunningTaskInfo` struct in `state.rs` holds `title`, `elapsed_seconds`, `estimate_minutes`. Header shows remaining time or overage. `get_running_task()` returns `(String, i64, Option<i64>)` — title, elapsed, estimate.
+- **Toast notification system**: `app.toast: Option<(String, Instant, bool)>` (message, timestamp, is_error). Shown as right-aligned 1-line overlay in content area. Auto-dismiss: 3s success, 6s error. Set via `app.show_toast(msg, is_error)`. Toasts on: add, start/pause, done/undone, delete, move, quick-move, reschedule overdue.
+- **Note count badge**: Task rows show `✎N` (pencil + entry count) instead of bare `*` asterisk when notes exist. Count from `split_note_entries()`.
+- **Note timestamp styling**: `[YYYY-MM-DD HH:MM]` prefix renders in `FG_OVERLAY` (dim), body text in `FG_TEXT`/`FG_SUBTEXT` for visual hierarchy.
+- **Inactive pane cursor**: Non-focused panes show thin `▏` left-bar indicator in `FG_OVERLAY` instead of full highlight. Both weekly tiles and main panes.
+- **Config section constants**: `CONFIG_SECTION_STARTS` and `CONFIG_SECTION_NAMES` in `constants.rs` drive section header rendering in config modal (deduplicated via `push_config_section_header()`).
+- **Config modal scrollbar**: `Scrollbar` widget on right edge when content overflows, driven by `config_scroll` position.
+- **Report done list scrollable**: Completed tasks list in Report tab uses `List` with `ListState` + `j`/`k` navigation (replaces non-scrollable `Paragraph`).
+- **Recurring active instance status**: Shows `○`/`▶`/`⏸` inline on recurring template rows via `db.template_active_instance_status()`.
+- **Footer width adaptability**: Priority-based truncation with `…` ellipsis when terminal is too narrow for all key hints.
+- **Calendar Enter/Esc**: `Enter` enters TaskList focus (was `Tab`), `Esc` returns to grid. Removes Tab key overload.
 - **TUI responsiveness**: Event loop (in `event.rs`) polls at 16ms (~60fps) for instant key response, data refresh on 1-second timer. Tick counter drives running task animation.
 - **TUI fire-and-forget pattern**: `let _ =` is used intentionally in TUI event handlers for best-effort DB operations. No error display mechanism exists in the event loop; failures are non-fatal.
 - **Report queries**: `db.rs` has 7 report methods: `report_tasks_done`, `report_total_seconds`, `report_by_hour`, `report_by_weekday`, `report_by_project`, `report_done_tasks`, `report_active_days`. All take date range strings.
@@ -116,13 +126,13 @@ cargo test
 
 ## Testing
 
-- `cargo test` runs all 215 tests
+- `cargo test` runs all 225 tests
 - `src/backup.rs` (inline) — 25 unit tests for format_size, format_age, parse_backup_timestamp
-- `src/tui/tests.rs` — 14 TUI tests using ratatui `TestBackend` and `Database::in_memory()`, covering: daily scroll symmetry (down margin, up margin, cursor-in-viewport invariant), daily navigation (skip headers, count multiplier, G jump-to-end), rendering (daily view, full UI across all 7 views/tabs, task titles in buffer, recurring mark), pane navigation (h/l movement), view cycling (v key: Panes→Daily→Weekly→Calendar), tombstone integration (delete + merge rejection), done pane stats
+- `src/tui/tests.rs` — 16 TUI tests using ratatui `TestBackend` and `Database::in_memory()`, covering: daily scroll symmetry (down margin, up margin, cursor-in-viewport invariant), daily navigation (skip headers, count multiplier, G jump-to-end), rendering (daily view, full UI across all 7 views/tabs, task titles in buffer, recurring mark), pane navigation (h/l movement), view cycling (v key: Panes→Daily→Weekly→Calendar), tombstone integration (delete + merge rejection), done pane stats, toast show/dismiss, note count badge
 - `tests/config_test.rs` — 47 unit tests for config parsing, TOML deserialization, defaults, is_ready checks, serialize/deserialize roundtrip, PreferencesConfig/WeekStart, EmailConfig/is_ready/roundtrip
 - `tests/fuzzy_test.rs` — 8 unit tests for fuzzy scoring (exact, prefix, substring, word-level, ranking)
-- `tests/notation_test.rs` — 61 unit tests for notation parsing (duration, dates, token extraction, title cleanup, edge cases, recurrence patterns, next occurrence computation)
-- `tests/workflow_test.rs` — 60 integration tests using `Database::in_memory()`, covering: simple daily list, Pomodoro start/pause/resume, GTD four horizons with contexts and projects, Eisenhower quadrants, freelance multi-project time tracking, numeric ID selection, fuzzy matching integration, academic multi-area workflow, session lifecycle, estimates, elapsed time, notes, edit command, multiple contexts, tags, deadlines, priority, recurring template CRUD, instance generation, pause/resume, history, update_notes_by_id, export/import roundtrip, done target/undo, move between areas, note line editing, reports, merge remote/local newer wins, num_id conflict resolution, session dedup, tombstone prevents sync resurrection, template tombstone prevents sync resurrection
+- `tests/notation_test.rs` — 65 unit tests for notation parsing (duration, dates, token extraction, title cleanup, edge cases, recurrence patterns, next occurrence computation)
+- `tests/workflow_test.rs` — 64 integration tests using `Database::in_memory()`, covering: simple daily list, Pomodoro start/pause/resume, GTD four horizons with contexts and projects, Eisenhower quadrants, freelance multi-project time tracking, numeric ID selection, fuzzy matching integration, academic multi-area workflow, session lifecycle, estimates, elapsed time, notes, edit command, multiple contexts, tags, deadlines, priority, recurring template CRUD, instance generation, pause/resume, history, update_notes_by_id, export/import roundtrip, done target/undo, move between areas, note line editing, reports, merge remote/local newer wins, num_id conflict resolution, session dedup, tombstone prevents sync resurrection, template tombstone prevents sync resurrection
 - `test_ux.sh` — manual UX testing script using tmux to verify visual TUI functionality: marquee scrolling, recurring marks, DONE pane stats, timer display, header timer, view persistence, view selector spacing. Automatically builds, installs, tests, and cleans up tmux sessions.
 
 ## Conventions

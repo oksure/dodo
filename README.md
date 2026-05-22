@@ -103,6 +103,8 @@ Notation tokens are extracted and the remaining text becomes the title.
 | `config` | `cfg` | Show/edit configuration |
 | `sync` | | Manage Turso sync |
 | `backup` | | Manage S3 backups |
+| `email` | | Email digest (digest/test/cron) |
+| `update` | `up` | Self-update to latest release |
 
 Running `dodo` with no command launches the TUI.
 
@@ -127,11 +129,14 @@ Running `dodo` with no command launches the TUI.
 |-----|--------|
 | `a` | Add new task |
 | `s` | Start/pause timer |
+| `e` | Edit elapsed time |
 | `d` | Toggle done/undone |
 | `n` | Open notes |
 | `Enter` | Edit task detail |
 | `Backspace` | Delete task |
 | `+` / `-` | Shift scheduled date +/- 1 day |
+| `T` | Reschedule all overdue to today |
+| `H` | Toggle done visibility (Daily/Weekly/Calendar) |
 | `v` / `V` | Next/previous view |
 | `/` | Search/filter |
 
@@ -170,7 +175,7 @@ Running `dodo` with no command launches the TUI.
 | `h` `j` `k` `l` | Navigate days |
 | `[` / `]` | Previous/next month |
 | `t` | Jump to today |
-| `Tab` | Switch to task list |
+| `Enter` | Switch to task list |
 | `Esc` | Back to grid |
 
 ### Recurring Tab
@@ -239,9 +244,18 @@ max_backups = 10
 
 [preferences]
 week_start = "monday"      # or "sunday"
+sound_enabled = true       # terminal BEL on events
+default_estimate = 60      # minutes for new tasks
+
+[email]
+enabled = true
+api_key = "re_xxxxx"       # Resend API key
+from = "dodo@example.com"
+to = "user@example.com"
+digest_time = "07:00"
 ```
 
-Environment variable fallbacks: `DODO_TURSO_TOKEN`, `DODO_S3_ACCESS_KEY`, `DODO_S3_SECRET_KEY`
+Environment variable fallbacks: `DODO_TURSO_TOKEN`, `DODO_S3_ACCESS_KEY`, `DODO_S3_SECRET_KEY`, `DODO_RESEND_API_KEY`
 
 Data: `~/.local/share/dodo/dodo.db`
 
@@ -251,7 +265,7 @@ Data: `~/.local/share/dodo/dodo.db`
 cargo test
 ```
 
-179 tests covering notation parsing (61), fuzzy scoring (8), config parsing (27), backup formatting (25), and workflow integration (58) including recurring tasks, sync merge, time tracking, and note editing. See [USAGE.md](USAGE.md) for real-world scenarios.
+225 tests covering notation parsing (65), workflow integration (64), config parsing (47), backup formatting (25), TUI rendering (16), and fuzzy scoring (8) including recurring tasks, sync merge, time tracking, and note editing. See [USAGE.md](USAGE.md) for real-world scenarios.
 
 ## Contributing
 

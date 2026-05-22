@@ -20,10 +20,8 @@
 
 ## Near-Term (next 1–2 sessions)
 
-### N1. Tags rendered in task rows  ← highest visible impact
-`#tag` tokens are parsed and stored but silently dropped from `build_compact_meta`.  
-Add tag spans in `ACCENT_PEACH` after contexts, before elapsed/estimate.  
-Affects: `draw.rs::build_compact_meta`, all four panes + daily/weekly/calendar task items.
+### ~~N1. Tags rendered in task rows~~ ✓ DONE
+Implemented in `build_compact_meta` (draw.rs lines 2639-2652). Tags render in `ACCENT_PEACH`.
 
 ### N2. Toast notification system
 Task operations (add, start, pause, complete, delete, move) are currently silent.
@@ -33,10 +31,8 @@ Add `app.toast: Option<(String, Instant, bool)>` (message, timestamp, is_error).
 Render as a 1-line overlay above the footer, auto-dismiss after 3 s (errors: 6 s).  
 `draw_toast()` in `draw.rs`, set in all key handlers that mutate tasks in `event.rs`.
 
-### N3. Daily view: cursor skips date headers
-`j`/`k` can land the cursor on a date-header entry in `daily_entries`.
-Actions (`s`, `d`, `n`, `Enter`) then have no task target — silent failure.
-Fix: `handle_daily_nav` in `event.rs` should skip `DailyEntry::Header` variants.
+### ~~N3. Daily view: cursor skips date headers~~ ✓ DONE
+Implemented in `handle_daily_nav` (event.rs lines 946-979). j/k skip Header entries.
 
 ### N4. Note count badge in task row
 The current `" *"` asterisk after the title gives no quantity signal.
@@ -67,18 +63,15 @@ Change: `Enter` enters TaskList focus, `Esc` returns to grid.
 
 ### M2. Recurring tab improvements (10a, 10b)
 
-**Human-readable patterns**  
-`*daily` → "Every day", `*mon,wed,fri` → "Mon, Wed, Fri", `*2w` → "Every 2 weeks".  
-New helper `humanize_recurrence(pattern: &str) -> String` in `format.rs`.
+~~**Human-readable patterns**~~ ✓ DONE  
+`humanize_recurrence()` in format.rs. Used in recurring tab (draw.rs line 1376).
 
 **Active instance status per template**  
 Show whether an active instance exists and its status (○ pending / ▶ running / ⏸ paused) inline
 after the template row. Currently you must switch to Tasks to check.
 
-### M3. Report tab scrollable done list (13a)
-`draw_report_tab` renders completed tasks as a `Paragraph` — no scrolling possible.
-Convert to a `List` with `ListState` (add `report_done_scroll: ListState` to `App`).
-Add `j`/`k` navigation when hovering the done-tasks panel. Document in help modal.
+### ~~M3. Report tab scrollable done list (13a)~~ ✓ DONE
+Converted to List with ListState + j/k navigation. Help modal updated.
 
 ### M4. Footer width adaptability (5a)
 At terminals narrower than ~100 cols, the footer's 13 key-action pairs wrap or clip.
@@ -86,14 +79,11 @@ Implement a priority-aware truncation: compute available width, greedily include
 priority order: `a add  s start  d done  n note  ↵ edit  ⌫ del  / find  ? help  q quit`.
 Truncate with `…` when the next pair won't fit.
 
-### M5. Note timestamp visual hierarchy (12a)
-Notes are stored as `[YYYY-MM-DD HH:MM] body text`. The current renderer treats the whole
-string as plain text. Parse the `[…]` prefix, render it in `FG_OVERLAY`, body in `FG_TEXT`.
-Add a horizontal separator line between note entries.
+### ~~M5. Note timestamp visual hierarchy (12a)~~ ✓ DONE
+Timestamp prefix rendered in FG_OVERLAY, body in FG_TEXT/FG_SUBTEXT.
 
-### M6. Config modal scrollbar (11a)
-The config modal has 23 fields but no scroll position indicator.
-Add a `Scrollbar` widget on the right edge using `ScrollbarState` driven by `app.config_scroll`.
+### ~~M6. Config modal scrollbar (11a)~~ ✓ DONE
+Scrollbar widget on right edge driven by config_scroll.
 
 ---
 
@@ -146,11 +136,13 @@ Drill-down with `Enter` to filter to that project in the main pane.
 ## Implementation Priority Order
 
 ```
-N1 (tags)  →  N2 (toasts)  →  N3 (daily nav)  →  N4 (note badge)  →  N5 (inactive cursor)
+N2 (toasts)  →  N4 (note badge)  →  N5 (inactive cursor)
    ↓
 M1 (calendar)  →  M2 (recurring)  →  M3 (report scroll)  →  M4 (footer width)
    ↓
 L1 (export)  →  L4 (serve)  →  L2 (NL dates)  →  L6 (project view)
 ```
+
+Note: N1 (tags) and N3 (daily nav) completed as of May 2026.
 
 Technical debt items can be done opportunistically alongside feature work.
