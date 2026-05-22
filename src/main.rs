@@ -29,7 +29,6 @@ fn main() -> Result<()> {
     Database::recover_interrupted_migration()?;
 
     // Initialize database (always local — sync is background-only)
-    let _ = Database::clean_sync_metadata(); // clean up old replica metadata from dodo.db
     let db = Database::new()?;
 
     // Startup backup-age check — auto-backup silently if overdue
@@ -116,7 +115,14 @@ fn cmd_add(db: &Database, args: dodo::cli::AddArgs) -> Result<()> {
         prep.tags,
         prep.priority,
     )?;
-    println!("Added: {} [#{}]", prep.title, num_id);
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({"num_id": num_id, "title": prep.title})
+        );
+    } else {
+        println!("Added: {} [#{}]", prep.title, num_id);
+    }
     Ok(())
 }
 
@@ -188,6 +194,19 @@ fn cmd_list(db: &Database, args: dodo::cli::ListArgs) -> Result<()> {
         }
         result
     };
+
+    // JSON output mode: collect filtered tasks and print as JSON array
+    if args.json {
+        let tasks = if let Some(ref project) = filter_project {
+            load_and_filter(db.list_tasks_by_project(project, args.sort)?)
+        } else if let Some(area) = filter_area {
+            load_and_filter(db.list_tasks_sorted(Some(area), args.sort)?)
+        } else {
+            load_and_filter(db.list_all_tasks(args.sort)?)
+        };
+        println!("{}", serde_json::to_string_pretty(&tasks)?);
+        return Ok(());
+    }
 
     if let Some(ref project) = filter_project {
         let tasks = db.list_tasks_by_project(project, args.sort)?;
@@ -440,6 +459,10 @@ fn cmd_note(db: &Database, args: dodo::cli::NoteArgs) -> Result<()> {
             }
             None => println!("(no notes)"),
         }
+    } else if let Some(ref text) = args.text {
+        let (title, _) = db.get_task_notes(&query)?;
+        db.append_note(&query, text)?;
+        println!("Note added to: {}", title);
     } else {
         let (title, notes) = db.get_task_notes(&query)?;
         println!("Notes for: {}", title);

@@ -117,6 +117,10 @@ pub struct AddArgs {
     /// Tags (comma-separated)
     #[arg(long)]
     pub tags: Option<String>,
+
+    /// Output as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Parser)]
@@ -136,6 +140,10 @@ pub struct ListArgs {
     /// Filter by project
     #[arg(short, long)]
     pub project: Option<String>,
+
+    /// Output as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
@@ -222,6 +230,10 @@ pub struct NoteArgs {
     /// Edit a specific note line (1-indexed, replacement read from stdin)
     #[arg(long)]
     pub edit_line: Option<usize>,
+
+    /// Add note text directly (skip stdin prompt)
+    #[arg(long)]
+    pub text: Option<String>,
 }
 
 #[derive(Parser)]

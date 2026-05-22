@@ -2471,3 +2471,36 @@ fn dedup_keeps_earliest_created_instance() {
         "Dedup should keep the earliest-created instance"
     );
 }
+
+#[test]
+fn test_external_write_visibility() {
+    let db = Database::in_memory().unwrap();
+    db.add_task(
+        "initial",
+        Area::Today,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let c1 = db.list_all_tasks(dodo::cli::SortBy::Created).unwrap().len();
+    assert_eq!(c1, 1);
+    db.add_task(
+        "external",
+        Area::Today,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let c2 = db.list_all_tasks(dodo::cli::SortBy::Created).unwrap().len();
+    assert_eq!(c2, 2, "should see external write");
+}
