@@ -1,8 +1,9 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use clap::ValueEnum;
+use serde::Serialize;
 use std::fmt;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Task {
     pub id: String,
     pub num_id: Option<i64>,
@@ -27,7 +28,7 @@ pub struct Task {
     pub template_id: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum, Serialize)]
 pub enum Area {
     #[value(name = "long")]
     LongTerm,
@@ -39,7 +40,7 @@ pub enum Area {
     Completed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TaskStatus {
     Pending,
     Running,
@@ -245,7 +246,7 @@ impl Area {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "long" | "longterm" => Some(Area::LongTerm),
             "week" | "thisweek" => Some(Area::ThisWeek),
@@ -272,7 +273,7 @@ impl From<Area> for String {
 }
 
 impl TaskStatus {
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "pending" => Some(TaskStatus::Pending),
             "running" => Some(TaskStatus::Running),

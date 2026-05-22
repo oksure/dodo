@@ -65,7 +65,7 @@ pub(super) enum DailyEntry {
         task_count: usize,
         is_today: bool,
     },
-    Task(Task),
+    Task(Box<Task>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -220,6 +220,7 @@ pub(super) struct App<'a> {
     pub(super) report_range: ReportRange,
     pub(super) report_offset: i64, // 0 = current period, 1 = one period ago, etc.
     pub(super) report: Option<ReportData>,
+    pub(super) report_done_state: ListState,
     pub(super) tick_count: u64,
     pub(super) frame_count: u64, // still used by event.rs tick logic
     pub(super) start_time: std::time::Instant, // wall-clock anchor for animations
@@ -299,6 +300,8 @@ pub(super) struct App<'a> {
     pub(super) preferences: PreferencesConfig,
     // Email config
     pub(super) email_config: dodo::config::EmailConfig,
+    // Toast notification
+    pub(super) toast: Option<(String, std::time::Instant, bool)>,
 }
 
 /// Split note text into entries grouped by timestamp.
@@ -362,6 +365,7 @@ impl<'a> App<'a> {
             report_range: ReportRange::Month,
             report_offset: 0,
             report: None,
+            report_done_state: ListState::default(),
             tick_count: 0,
             frame_count: 0,
             start_time: std::time::Instant::now(),
@@ -435,12 +439,14 @@ impl<'a> App<'a> {
             calendar_tasks_by_date: HashMap::new(),
             preferences: config.preferences,
             email_config: config.email,
+            toast: None,
         }
     }
 
-    /// Virtual frame count at 60fps based on wall-clock time.
-    /// Using real elapsed time instead of render frame_count means the animation
-    /// runs at a consistent visual speed regardless of the actual poll/render rate.
+    pub(super) fn show_toast(&mut self, msg: impl Into<String>, is_error: bool) {
+        self.toast = Some((msg.into(), std::time::Instant::now(), is_error));
+    }
+
     pub(super) fn anim_frame(&self) -> u64 {
         (self.start_time.elapsed().as_millis() / 16) as u64
     }
@@ -577,7 +583,7 @@ impl<'a> App<'a> {
             TasksView::Panes => self.panes[self.active_pane].selected_task(),
             TasksView::Daily => self.daily_entries.get(self.daily_cursor).and_then(|e| {
                 if let DailyEntry::Task(ref t) = e {
-                    Some(t)
+                    Some(t.as_ref())
                 } else {
                     None
                 }
@@ -893,7 +899,7 @@ impl<'a> App<'a> {
                 is_today: *date == today,
             });
             for task in tasks {
-                entries.push(DailyEntry::Task(task.clone()));
+                entries.push(DailyEntry::Task(Box::new(task.clone())));
             }
         }
 
@@ -1094,23 +1100,30 @@ impl<'a> App<'a> {
     }
 
     pub(super) fn toggle_selected(&mut self) -> Result<()> {
-        let task_info = self
-            .current_selected_task()
-            .map(|t| (t.id.clone(), t.status, t.num_id, t.scheduled));
-        if let Some((id, status, num_id, _scheduled)) = task_info {
+        let task_info = self.current_selected_task().map(|t| {
+            (
+                t.id.clone(),
+                t.status,
+                t.num_id,
+                t.scheduled,
+                t.title.clone(),
+            )
+        });
+        if let Some((id, status, num_id, _scheduled, title)) = task_info {
             let task_id = id.clone();
             if status == TaskStatus::Running {
                 self.db.pause_timer()?;
+                self.show_toast(format!("\u{23F8} {}", title), false);
             } else {
                 let num_str = num_id.map(|n| n.to_string()).unwrap_or_default();
                 if !num_str.is_empty() {
                     let today = dodo::today();
                     self.db.update_task_scheduled(&id, today)?;
                     let _ = self.db.start_timer(&num_str);
+                    self.show_toast(format!("\u{25B6} {}", title), false);
                 }
             }
             self.refresh_current_view()?;
-            // Follow cursor to task's new position in all views
             self.follow_task_cursor(&task_id);
         }
         Ok(())
@@ -1128,21 +1141,21 @@ impl<'a> App<'a> {
     pub(super) fn done(&mut self) -> Result<()> {
         let task_info = self
             .current_selected_task()
-            .map(|t| (t.id.clone(), t.status));
-        if let Some((ref id, ref status)) = task_info {
+            .map(|t| (t.id.clone(), t.status, t.title.clone()));
+        if let Some((ref id, ref status, ref title)) = task_info {
             if *status == TaskStatus::Done {
                 self.db.uncomplete_task_by_id(id)?;
+                self.show_toast(format!("\u{21B6} {}", title), false);
             } else {
-                // If running, stop timer display immediately before DB call
                 if *status == TaskStatus::Running {
                     self.running_task = None;
                 }
                 self.db.complete_task_by_id(id)?;
+                self.show_toast(format!("\u{2713} {}", title), false);
             }
         }
         self.refresh_current_view()?;
-        // Follow task to its new position in all views via shared helper
-        if let Some((ref id, _)) = task_info {
+        if let Some((ref id, _, _)) = task_info {
             self.follow_task_cursor(id);
         }
         Ok(())
@@ -1175,10 +1188,10 @@ impl<'a> App<'a> {
     pub(super) fn confirm_add_task(&mut self) -> Result<()> {
         if !self.add_input.is_empty() {
             let mut prep = prepare_task(&self.add_input);
-            // If estimate is the hardcoded default (60) and user has a different pref, override
             if prep.estimate_minutes == Some(60) && self.preferences.default_estimate != 60 {
                 prep.estimate_minutes = Some(self.preferences.default_estimate as i64);
             }
+            let title = prep.title.clone();
             self.db.add_task(
                 &prep.title,
                 Area::Today,
@@ -1191,6 +1204,7 @@ impl<'a> App<'a> {
                 prep.priority,
             )?;
             self.refresh_current_view()?;
+            self.show_toast(format!("+ {}", title), false);
         }
         self.mode = AppMode::Normal;
         Ok(())
@@ -1235,6 +1249,7 @@ impl<'a> App<'a> {
             self.db
                 .update_task_scheduled(task_id, area.to_scheduled_date())?;
             self.refresh_current_view()?;
+            self.show_toast(format!("\u{2192} {}", area.as_str()), false);
         }
         self.mode = AppMode::Normal;
         Ok(())
@@ -1269,6 +1284,7 @@ impl<'a> App<'a> {
             {
                 self.panes[target].list_state.select(Some(pos));
             }
+            self.show_toast(format!("\u{2192} {}", area.as_str()), false);
         }
         Ok(())
     }
@@ -1310,11 +1326,11 @@ impl<'a> App<'a> {
 
     pub(super) fn confirm_delete(&mut self) -> Result<()> {
         if let Some(ref task_id) = self.delete_task_id {
-            // If this is a recurring instance, generate the next occurrence before deleting
-            // so that deletion acts as "skip" rather than terminating the recurrence.
             let _ = self.db.complete_recurring_instance(task_id);
             self.db.delete_task_by_id(task_id)?;
             self.refresh_current_view()?;
+            let title = self.delete_task_title.clone();
+            self.show_toast(format!("\u{2717} {}", title), false);
         }
         self.mode = AppMode::Normal;
         Ok(())

@@ -582,3 +582,60 @@ fn done_pane_shows_stats() {
         "DONE pane should show completed tasks or stats"
     );
 }
+
+#[test]
+fn toast_shows_and_auto_dismisses() {
+    let db = Database::in_memory().unwrap();
+    let mut app = App::new(&db);
+    app.refresh_all().unwrap();
+
+    assert!(app.toast.is_none());
+    app.show_toast("Test message", false);
+    assert!(app.toast.is_some());
+
+    let (msg, _, is_err) = app.toast.as_ref().unwrap();
+    assert_eq!(msg, "Test message");
+    assert!(!is_err);
+
+    app.show_toast("Error!", true);
+    let (msg, _, is_err) = app.toast.as_ref().unwrap();
+    assert_eq!(msg, "Error!");
+    assert!(is_err);
+}
+
+#[test]
+fn note_count_badge_renders_in_panes() {
+    let db = Database::in_memory().unwrap();
+    db.add_task(
+        "badge test",
+        Area::Today,
+        None,
+        None,
+        Some(60),
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    db.append_note("1", "First note").unwrap();
+    db.append_note("1", "Second note").unwrap();
+
+    let mut app = App::new(&db);
+    app.tasks_view = TasksView::Panes;
+    app.refresh_all().unwrap();
+
+    let backend = TestBackend::new(160, 40);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| draw_ui(f, &mut app)).unwrap();
+
+    let content = buffer_text(terminal.backend().buffer());
+    assert!(
+        content.contains("badge test"),
+        "should show task title in buffer"
+    );
+    assert!(
+        content.contains('\u{270E}'),
+        "should contain pencil note badge"
+    );
+}

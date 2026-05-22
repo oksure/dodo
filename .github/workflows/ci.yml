@@ -26,7 +26,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
-        run: cargo clippy -- -D warnings -A clippy::too_many_arguments -A clippy::should_implement_trait -A clippy::large_enum_variant -A clippy::if_same_then_else -A clippy::manual_clamp -A clippy::needless_range_loop
+        run: cargo clippy -- -D warnings
 
       - name: Tests
         run: cargo test

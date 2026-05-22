@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
-use libsql::{params, Connection, Value};
+use libsql::{params, Connection, TransactionBehavior, Value};
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -77,9 +77,17 @@ impl Database {
             .block_on(async { libsql::Builder::new_local(&path_str).build().await })
             .context("Failed to open database")?;
         let conn = db.connect().context("Failed to connect to database")?;
+        rt.block_on(async { conn.query("PRAGMA busy_timeout=5000", ()).await })
+            .context("Failed to set busy_timeout pragma")?;
         let database = Self { db, conn, rt };
         database.migrate()?;
         Ok(database)
+    }
+
+    pub fn refresh_wal(&self) {
+        let _ = self
+            .rt
+            .block_on(async { self.conn.query("PRAGMA wal_checkpoint(PASSIVE)", ()).await });
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -122,7 +130,12 @@ impl Database {
         if let Ok(entries) = std::fs::read_dir(parent) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with(&db_name) && name != db_name && !name.ends_with(".pre-sync") {
+                if name.starts_with(&db_name)
+                    && name != db_name
+                    && !name.ends_with(".pre-sync")
+                    && !name.ends_with("-wal")
+                    && !name.ends_with("-shm")
+                {
                     files.push(parent.join(&name));
                 }
             }
@@ -1042,14 +1055,16 @@ impl Database {
         let task = Task::new(title, area, project, context);
 
         self.rt.block_on(async {
-            let mut rows = self.conn.query(
+            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).await?;
+
+            let mut rows = tx.query(
                 "SELECT COALESCE(MAX(num_id), 0) + 1 FROM tasks", ()
             ).await?;
             let row = rows.next().await?.context("No result from MAX query")?;
             let next_num_id = val_i64(&row, 0)?;
 
             let now = Utc::now().to_rfc3339();
-            self.conn.execute(
+            tx.execute(
                 "INSERT INTO tasks (id, num_id, title, area, project, context, status, created, completed, estimate_minutes, deadline, scheduled, tags, priority, modified_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
@@ -1071,6 +1086,7 @@ impl Database {
                 ],
             ).await?;
 
+            tx.commit().await?;
             Ok::<i64, anyhow::Error>(next_num_id)
         })
     }
@@ -2340,6 +2356,7 @@ impl Database {
         Ok(created)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn generate_instance_for_template(
         &self,
         template_id: &str,
@@ -2529,6 +2546,22 @@ impl Database {
         })
     }
 
+    pub fn template_active_instance_status(&self, template_id: &str) -> Result<Option<String>> {
+        self.rt.block_on(async {
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT status FROM tasks WHERE template_id = ?1 AND status != 'Done' LIMIT 1",
+                    params![template_id],
+                )
+                .await?;
+            match rows.next().await? {
+                Some(row) => Ok(Some(val_string(&row, 0)?)),
+                None => Ok(None),
+            }
+        })
+    }
+
     /// Update fields on a recurring template. If the recurrence pattern changes to a new value,
     /// all active (non-Done) instances are tombstoned and deleted so a fresh instance is generated
     /// with the new cadence. Editing recurrence to the same value is a no-op for instances.
@@ -2675,10 +2708,10 @@ fn row_to_task(row: &libsql::Row) -> Result<Task> {
         id: val_string(row, 0)?,
         num_id: val_opt_i64(row, 1)?,
         title: val_string(row, 2)?,
-        area: Area::from_str(&val_string(row, 3)?).unwrap_or(Area::Today),
+        area: Area::parse(&val_string(row, 3)?).unwrap_or(Area::Today),
         project: val_opt_string(row, 4)?,
         context: val_opt_string(row, 5)?,
-        status: TaskStatus::from_str(&val_string(row, 6)?).unwrap_or(TaskStatus::Pending),
+        status: TaskStatus::parse(&val_string(row, 6)?).unwrap_or(TaskStatus::Pending),
         created: DateTime::parse_from_rfc3339(&val_string(row, 7)?)
             .map_err(|e| anyhow::anyhow!(e))?
             .into(),

@@ -100,6 +100,9 @@ pub(super) fn draw_ui(f: &mut Frame, app: &mut App) {
     // Footer
     draw_footer(f, app, outer[5]);
 
+    // Toast notification (auto-dismiss overlay above footer)
+    draw_toast(f, app, outer[4]);
+
     // Modal overlays
     match app.mode {
         AppMode::ConfirmDelete => draw_delete_modal(f, app),
@@ -329,6 +332,7 @@ pub(super) fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                     ("\u{21B5}", "edit"),
                     ("\u{232B}", "del"),
                     ("+/-", "day"),
+                    ("</>", "move"),
                     ("o", "sort"),
                     ("v", "view"),
                     ("/", "find"),
@@ -369,7 +373,7 @@ pub(super) fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                         ("hjkl", "day"),
                         ("[/]", "month"),
                         ("t", "today"),
-                        ("Tab", "list"),
+                        ("\u{21B5}", "list"),
                         ("v", "view"),
                         ("/", "find"),
                         ("?", "help"),
@@ -404,7 +408,13 @@ pub(super) fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("q", "quit"),
             ],
         },
-        TuiTab::Report => vec![("h/l", "range"), ("?", "help"), ("q", "quit")],
+        TuiTab::Report => vec![
+            ("h/l", "range"),
+            ("j/k", "done list"),
+            ("[/]", "period"),
+            ("?", "help"),
+            ("q", "quit"),
+        ],
         TuiTab::Settings => match app.mode {
             AppMode::EditConfig => vec![
                 ("j/k \u{2193}\u{2191}", "navigate"),
@@ -426,8 +436,16 @@ pub(super) fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         },
     };
 
+    let avail = area.width as usize;
     let mut spans: Vec<Span> = vec![Span::styled(" ", Style::default())];
+    let mut used = 1usize;
     for (i, (key, action)) in keys.iter().enumerate() {
+        let sep = if i > 0 { 2 } else { 0 };
+        let pair_w = sep + key.chars().count() + 2 + action.chars().count() + 2;
+        if used + pair_w + 2 > avail && i > 0 {
+            spans.push(Span::styled(" \u{2026}", Style::default().fg(FG_OVERLAY)));
+            break;
+        }
         if i > 0 {
             spans.push(Span::styled("  ", Style::default()));
         }
@@ -439,9 +457,40 @@ pub(super) fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             format!(" {} ", action),
             Style::default().fg(FG_SUBTEXT),
         ));
+        used += pair_w;
     }
 
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_toast(f: &mut Frame, app: &App, content_area: Rect) {
+    let (msg, at, is_error) = match &app.toast {
+        Some(t) => t,
+        None => return,
+    };
+    let elapsed = at.elapsed().as_secs_f32();
+    let timeout = if *is_error { 6.0 } else { 3.0 };
+    if elapsed >= timeout {
+        return;
+    }
+    let style = if *is_error {
+        Style::default().fg(ACCENT_RED).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .fg(ACCENT_GREEN)
+            .add_modifier(Modifier::BOLD)
+    };
+    let text = format!(" {} ", msg);
+    let width = text.chars().count().min(content_area.width as usize);
+    let x = content_area.x + content_area.width.saturating_sub(width as u16);
+    let y = content_area.y + content_area.height.saturating_sub(1);
+    if y >= content_area.y {
+        let toast_area = Rect::new(x, y, width as u16, 1);
+        f.render_widget(
+            Paragraph::new(Span::styled(text, style)).alignment(Alignment::Right),
+            toast_area,
+        );
+    }
 }
 
 pub(super) fn draw_view_selector(f: &mut Frame, app: &App, area: Rect) {
@@ -562,9 +611,12 @@ pub(super) fn build_task_list_item(
         .num_id
         .map(|n| n.to_string())
         .unwrap_or_else(|| "?".into());
-    let notes_mark = match &task.notes {
-        Some(n) if !n.is_empty() => " *",
-        _ => "",
+    let notes_mark: String = match &task.notes {
+        Some(n) if !n.is_empty() => {
+            let count = super::state::split_note_entries(n).len();
+            format!(" \u{270E}{}", count)
+        }
+        _ => String::new(),
     };
     let recur_mark = if task.is_template || task.template_id.is_some() {
         Span::styled(
@@ -898,7 +950,7 @@ pub(super) fn draw_tasks_weekly(f: &mut Frame, app: &App, area: Rect) {
 
     let tiles: Vec<Rect> = top_cols.iter().chain(bot_cols.iter()).copied().collect();
 
-    for i in 0..8 {
+    for (i, tile_rect) in tiles.iter().enumerate().take(8) {
         let tile_date = app.week_start_date + chrono::Duration::days(i as i64);
         let is_today = tile_date == today;
         let is_active = i == app.weekly_active;
@@ -909,7 +961,7 @@ pub(super) fn draw_tasks_weekly(f: &mut Frame, app: &App, area: Rect) {
             is_today,
             is_active,
             app.anim_frame(),
-            tiles[i],
+            *tile_rect,
         );
     }
 }
@@ -983,7 +1035,8 @@ fn draw_day_tile(
         list.highlight_style(Style::default().add_modifier(Modifier::BOLD))
             .highlight_symbol("\u{258C} ")
     } else {
-        list.highlight_symbol("  ")
+        list.highlight_style(Style::default().fg(FG_OVERLAY))
+            .highlight_symbol("\u{258F} ")
     };
 
     f.render_stateful_widget(list, inner, &mut pane.list_state.clone());
@@ -1260,9 +1313,8 @@ fn calendar_task_style(task: &Task, today: chrono::NaiveDate) -> Style {
             .add_modifier(Modifier::DIM | Modifier::CROSSED_OUT),
         TaskStatus::Paused => Style::default().fg(ACCENT_YELLOW),
         TaskStatus::Pending => {
-            if task.deadline.map(|d| d < today).unwrap_or(false) {
-                Style::default().fg(ACCENT_RED)
-            } else if task.priority.unwrap_or(0) >= 3 {
+            if task.deadline.map(|d| d < today).unwrap_or(false) || task.priority.unwrap_or(0) >= 3
+            {
                 Style::default().fg(ACCENT_RED)
             } else if task.priority.unwrap_or(0) >= 2 {
                 Style::default().fg(ACCENT_YELLOW)
@@ -1390,6 +1442,15 @@ pub(super) fn draw_recurring_tab(f: &mut Frame, app: &App, area: Rect) {
                 Style::default().fg(ACCENT_TEAL)
             };
             line2_spans.push(Span::styled(format!("next:{}", next_str), next_style));
+            if let Ok(Some(inst_status)) = app.db.template_active_instance_status(&template.id) {
+                let (icon, color) = match inst_status.as_str() {
+                    "Running" => ("\u{25B6}", ACCENT_GREEN),
+                    "Paused" => ("\u{23F8}", ACCENT_YELLOW),
+                    _ => ("\u{25CB}", FG_OVERLAY),
+                };
+                line2_spans.push(Span::raw("  "));
+                line2_spans.push(Span::styled(icon, Style::default().fg(color)));
+            }
             if !meta.is_empty() {
                 line2_spans.push(Span::raw("  "));
                 line2_spans.extend(meta);
@@ -1839,38 +1900,50 @@ pub(super) fn draw_report_tab(f: &mut Frame, app: &App, area: Rect) {
     );
     f.render_widget(proj, list_cols[0]);
 
-    // Right: Done tasks
-    let mut done_lines: Vec<Line> = vec![];
-    for (title, secs) in &report.done_tasks {
-        done_lines.push(Line::from(vec![
-            Span::styled("  \u{2713} ", Style::default().fg(ACCENT_GREEN)),
-            Span::styled(title.clone(), Style::default().fg(FG_TEXT)),
-            Span::styled(
-                format!("  ({})", format_dur(*secs)),
-                Style::default().fg(FG_OVERLAY),
-            ),
-        ]));
-    }
-    if done_lines.is_empty() {
-        done_lines.push(Line::from(Span::styled(
+    // Right: Done tasks (scrollable list)
+    let done_block = Block::bordered()
+        .title(Span::styled(
+            " Completed Tasks ",
+            Style::default()
+                .fg(ACCENT_GREEN)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(FG_OVERLAY))
+        .padding(Padding::horizontal(1));
+
+    if report.done_tasks.is_empty() {
+        let empty = Paragraph::new(Span::styled(
             "  (no completed tasks)",
             Style::default().fg(FG_OVERLAY),
-        )));
-    }
-
-    let done = Paragraph::new(done_lines).block(
-        Block::bordered()
-            .title(Span::styled(
-                " Completed Tasks ",
+        ))
+        .block(done_block);
+        f.render_widget(empty, list_cols[1]);
+    } else {
+        let done_items: Vec<ListItem> = report
+            .done_tasks
+            .iter()
+            .map(|(title, secs)| {
+                ListItem::new(Line::from(vec![
+                    Span::styled("\u{2713} ", Style::default().fg(ACCENT_GREEN)),
+                    Span::styled(title.clone(), Style::default().fg(FG_TEXT)),
+                    Span::styled(
+                        format!("  ({})", format_dur(*secs)),
+                        Style::default().fg(FG_OVERLAY),
+                    ),
+                ]))
+            })
+            .collect();
+        let done_list = List::new(done_items)
+            .block(done_block)
+            .highlight_style(
                 Style::default()
                     .fg(ACCENT_GREEN)
                     .add_modifier(Modifier::BOLD),
-            ))
-            .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(FG_OVERLAY))
-            .padding(Padding::horizontal(1)),
-    );
-    f.render_widget(done, list_cols[1]);
+            )
+            .highlight_symbol("\u{25B6} ");
+        f.render_stateful_widget(done_list, list_cols[1], &mut app.report_done_state.clone());
+    }
 }
 
 // ── Pane Drawing ─────────────────────────────────────────────────────
@@ -2411,7 +2484,8 @@ pub(super) fn draw_pane(
         list.highlight_style(Style::default().add_modifier(Modifier::BOLD))
             .highlight_symbol("\u{258C} ")
     } else {
-        list.highlight_symbol("  ")
+        list.highlight_style(Style::default().fg(FG_OVERLAY))
+            .highlight_symbol("\u{258F} ")
     };
 
     // Zero scroll margin — cursor can sit at the very edge of the viewport.
@@ -2949,7 +3023,7 @@ pub(super) fn draw_edit_modal(f: &mut Frame, app: &App) {
         if on_notes_field {
             // Editing Notes: show existing notes above, input below
             let input_line_count = app.edit_field_input.split('\n').count();
-            let input_area_height = (input_line_count as u16 + 2).max(4).min(14);
+            let input_area_height = (input_line_count as u16 + 2).clamp(4, 14);
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(1), Constraint::Length(input_area_height)])
@@ -3149,6 +3223,24 @@ pub(super) fn format_config_display_value(
     }
 }
 
+fn push_config_section_header(lines: &mut Vec<Line<'static>>, field_index: usize) {
+    for (s, &start) in CONFIG_SECTION_NAMES
+        .iter()
+        .zip(CONFIG_SECTION_STARTS.iter())
+    {
+        if field_index == start {
+            if start > 0 {
+                lines.push(Line::from(""));
+            }
+            lines.push(Line::from(Span::styled(
+                format!("\u{2500}\u{2500} {} \u{2500}\u{2500}", s),
+                Style::default().fg(FG_OVERLAY),
+            )));
+            break;
+        }
+    }
+}
+
 pub(super) fn draw_config_modal(f: &mut Frame, app: &App) {
     let area = centered_rect(60, 75, f.area());
     draw_shadow(f, area);
@@ -3189,32 +3281,8 @@ pub(super) fn draw_config_modal(f: &mut Frame, app: &App) {
             .split(inner);
 
         let mut lines: Vec<Line> = vec![];
-        lines.push(Line::from(Span::styled(
-            "\u{2500}\u{2500} Sync \u{2500}\u{2500}",
-            Style::default().fg(FG_OVERLAY),
-        )));
         for i in 0..CONFIG_FIELD_COUNT {
-            if i == 4 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Backup \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
-            if i == 13 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Preferences \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
-            if i == 19 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Email \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
+            push_config_section_header(&mut lines, i);
             let (display, _) =
                 format_config_display_value(&app.config_field_values[i], CONFIG_FIELD_TYPES[i]);
             let style = if i == app.config_field_index {
@@ -3269,32 +3337,8 @@ pub(super) fn draw_config_modal(f: &mut Frame, app: &App) {
             .split(inner);
 
         let mut lines: Vec<Line> = vec![];
-        lines.push(Line::from(Span::styled(
-            "\u{2500}\u{2500} Sync \u{2500}\u{2500}",
-            Style::default().fg(FG_OVERLAY),
-        )));
         for i in 0..CONFIG_FIELD_COUNT {
-            if i == 4 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Backup \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
-            if i == 13 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Preferences \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
-            if i == 19 {
-                lines.push(Line::from(""));
-                lines.push(Line::from(Span::styled(
-                    "\u{2500}\u{2500} Email \u{2500}\u{2500}",
-                    Style::default().fg(FG_OVERLAY),
-                )));
-            }
+            push_config_section_header(&mut lines, i);
             let is_selected = i == app.config_field_index;
             let (display, display_style) =
                 format_config_display_value(&app.config_field_values[i], CONFIG_FIELD_TYPES[i]);
@@ -3325,10 +3369,20 @@ pub(super) fn draw_config_modal(f: &mut Frame, app: &App) {
                 lines.push(Line::from(""));
             }
         }
+        let total_lines = lines.len();
         f.render_widget(
             Paragraph::new(lines).scroll((app.config_scroll as u16, 0)),
             nav_chunks[0],
         );
+
+        // Scrollbar
+        let visible = nav_chunks[0].height as usize;
+        if total_lines > visible {
+            let mut scroll_state = ScrollbarState::new(total_lines).position(app.config_scroll);
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .style(Style::default().fg(FG_OVERLAY));
+            f.render_stateful_widget(scrollbar, nav_chunks[0], &mut scroll_state);
+        }
 
         // Test result display
         if let Some(ref result) = app.config_test_result {
@@ -3392,7 +3446,7 @@ pub(super) fn draw_note_view_modal(f: &mut Frame, app: &App) {
     if app.note_editing {
         // Notes above, input below
         let input_line_count = app.edit_field_input.split('\n').count();
-        let input_area_height = (input_line_count as u16 + 2).max(4).min(14);
+        let input_area_height = (input_line_count as u16 + 2).clamp(4, 14);
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(1), Constraint::Length(input_area_height)])
@@ -3436,21 +3490,48 @@ pub(super) fn draw_note_view_modal(f: &mut Frame, app: &App) {
         ));
         f.render_widget(Paragraph::new(input_lines).block(input_block), chunks[1]);
     } else {
-        // List of note entries with selection highlight (multiline entries indented)
         let mut lines: Vec<Line> = Vec::new();
         for (i, note_entry) in app.note_lines.iter().enumerate() {
             let is_selected = i == app.note_selected;
-            let style = if is_selected {
-                Style::default().fg(FG_TEXT).bg(Color::Rgb(65, 75, 120))
+            let sel_bg = if is_selected {
+                Some(Color::Rgb(65, 75, 120))
             } else {
-                Style::default().fg(FG_SUBTEXT)
+                None
             };
             for (j, sub_line) in note_entry.split('\n').enumerate() {
                 let prefix = if j == 0 { "  " } else { "      " };
-                lines.push(Line::from(Span::styled(
-                    format!("{}{}", prefix, sub_line),
-                    style,
-                )));
+                if j == 0 && sub_line.starts_with('[') && sub_line.len() >= 18 {
+                    let ts_end = sub_line.find(']').map(|p| p + 1).unwrap_or(18);
+                    let (ts_part, body_part) = sub_line.split_at(ts_end.min(sub_line.len()));
+                    let mut ts_style = Style::default().fg(FG_OVERLAY);
+                    let mut body_style = if is_selected {
+                        Style::default().fg(FG_TEXT)
+                    } else {
+                        Style::default().fg(FG_SUBTEXT)
+                    };
+                    if let Some(bg) = sel_bg {
+                        ts_style = ts_style.bg(bg);
+                        body_style = body_style.bg(bg);
+                    }
+                    lines.push(Line::from(vec![
+                        Span::styled(prefix, body_style),
+                        Span::styled(ts_part.to_string(), ts_style),
+                        Span::styled(body_part.to_string(), body_style),
+                    ]));
+                } else {
+                    let mut style = if is_selected {
+                        Style::default().fg(FG_TEXT)
+                    } else {
+                        Style::default().fg(FG_SUBTEXT)
+                    };
+                    if let Some(bg) = sel_bg {
+                        style = style.bg(bg);
+                    }
+                    lines.push(Line::from(Span::styled(
+                        format!("{}{}", prefix, sub_line),
+                        style,
+                    )));
+                }
             }
         }
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
@@ -3599,11 +3680,13 @@ pub(super) fn draw_help_modal(f: &mut Frame, app: &App) {
             lines.push(Line::from(Span::styled("Actions", desc_style)));
             lines.push(help_key("a", "Add new task"));
             lines.push(help_key("s", "Start/pause timer"));
+            lines.push(help_key("e", "Edit elapsed time"));
             lines.push(help_key("d", "Toggle done/undone"));
             lines.push(help_key("n", "Open notes"));
             lines.push(help_key("Enter", "Edit task detail"));
             lines.push(help_key("Del / Bksp", "Delete task"));
             lines.push(help_key("< / >", "Quick-move task between panes"));
+            lines.push(help_key("+ / -", "Shift scheduled date +/- 1 day"));
             lines.push(help_key("m", "Move task (pick target)"));
             lines.push(help_key("o", "Cycle sort mode"));
             lines.push(help_key(
@@ -3611,6 +3694,11 @@ pub(super) fn draw_help_modal(f: &mut Frame, app: &App) {
                 "Next/prev view (Panes/Daily/Weekly/Calendar)",
             ));
             lines.push(help_key("t", "Jump to today (Daily/Weekly/Calendar)"));
+            lines.push(help_key("T", "Reschedule all overdue tasks to today"));
+            lines.push(help_key(
+                "H",
+                "Toggle done visibility (Daily/Weekly/Calendar)",
+            ));
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled("Search", desc_style)));
             lines.push(help_key("/", "Open search bar"));
@@ -3638,6 +3726,8 @@ pub(super) fn draw_help_modal(f: &mut Frame, app: &App) {
             lines.push(help_key("l / Right", "Next range type"));
             lines.push(help_key("[ / J", "Go back one period in time"));
             lines.push(help_key("] / K", "Go forward (toward today)"));
+            lines.push(help_key("j / Down", "Scroll done list down"));
+            lines.push(help_key("k / Up", "Scroll done list up"));
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "Range types: Day, Week, Month, Year, All",

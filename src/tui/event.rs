@@ -265,6 +265,29 @@ where
                                             app.report_offset -= 1;
                                             let _ = app.refresh_report();
                                         }
+                                        KeyCode::Char('j') | KeyCode::Down => {
+                                            let len = app
+                                                .report
+                                                .as_ref()
+                                                .map(|r| r.done_tasks.len())
+                                                .unwrap_or(0);
+                                            if len > 0 {
+                                                let i = app
+                                                    .report_done_state
+                                                    .selected()
+                                                    .map(|s| (s + 1).min(len - 1))
+                                                    .unwrap_or(0);
+                                                app.report_done_state.select(Some(i));
+                                            }
+                                        }
+                                        KeyCode::Char('k') | KeyCode::Up => {
+                                            let i = app
+                                                .report_done_state
+                                                .selected()
+                                                .map(|s| s.saturating_sub(1))
+                                                .unwrap_or(0);
+                                            app.report_done_state.select(Some(i));
+                                        }
                                         _ => {}
                                     }
                                 }
@@ -712,6 +735,9 @@ where
         if last_data_refresh.elapsed() >= data_refresh_rate {
             app.tick_count = app.tick_count.wrapping_add(1);
 
+            // Ensure we see writes from external processes (dodo add, todoist-sync, etc.)
+            app.db.refresh_wal();
+
             // Poll for background sync completion
             app.check_sync_result();
 
@@ -732,6 +758,14 @@ where
                 if at.elapsed().as_secs() >= threshold {
                     app.backup_status_msg = None;
                     app.backup_status_msg_at = None;
+                }
+            }
+
+            // Auto-dismiss global toast
+            if let Some((_, at, is_err)) = &app.toast {
+                let timeout = if *is_err { 6.0 } else { 3.0 };
+                if at.elapsed().as_secs_f32() >= timeout {
+                    app.toast = None;
                 }
             }
 
@@ -836,9 +870,9 @@ pub(super) fn handle_tasks_key(app: &mut App, code: KeyCode) {
             return;
         }
         KeyCode::Char('T') => {
-            // Reschedule all overdue tasks to today
             let _ = app.db.reschedule_overdue_to_today();
             let _ = app.refresh_current_view();
+            app.show_toast("Overdue tasks rescheduled to today", false);
             return;
         }
         KeyCode::Char('d') => {
@@ -1205,7 +1239,7 @@ fn handle_calendar_nav(app: &mut App, code: KeyCode, _count: usize) {
                 }
                 let _ = app.refresh_calendar();
             }
-            KeyCode::Tab if !app.calendar_tasks.is_empty() => {
+            KeyCode::Enter if !app.calendar_tasks.is_empty() => {
                 app.calendar_focus = CalendarFocus::TaskList;
                 app.calendar_task_selected = 0;
             }
@@ -1221,7 +1255,7 @@ fn handle_calendar_nav(app: &mut App, code: KeyCode, _count: usize) {
             KeyCode::Char('k') | KeyCode::Up if app.calendar_task_selected > 0 => {
                 app.calendar_task_selected -= 1;
             }
-            KeyCode::Tab | KeyCode::Esc => {
+            KeyCode::Esc => {
                 app.calendar_focus = CalendarFocus::Grid;
             }
             _ => {}

@@ -40,6 +40,8 @@ pub(super) enum ConfigFieldType {
 }
 
 pub(super) const CONFIG_FIELD_COUNT: usize = 24;
+pub(super) const CONFIG_SECTION_STARTS: [usize; 4] = [0, 4, 13, 19];
+pub(super) const CONFIG_SECTION_NAMES: [&str; 4] = ["Sync", "Backup", "Preferences", "Email"];
 
 pub(super) const CONFIG_FIELD_LABELS: [&str; CONFIG_FIELD_COUNT] = [
     "Sync Enabled",
