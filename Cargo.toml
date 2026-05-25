@@ -52,7 +52,7 @@ colored = "3"
 
 # AWS SDK for S3-compatible backup
 aws-config = "1.8"
-aws-sdk-s3 = "1.47"
+aws-sdk-s3 = "1.132"
 
 # Compression for backups
 flate2 = "1.0"
