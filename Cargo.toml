@@ -36,7 +36,7 @@ crossterm = "0.29"
 nucleo-matcher = "0.3"
 
 # ULID IDs
-ulid = { version = "1.1", features = ["uuid"] }
+ulid = { version = "3.0", features = ["uuid"] }
 
 # Time handling
 chrono = { version = "0.4", features = ["serde"] }
